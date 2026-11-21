@@ -1,0 +1,46 @@
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+*.env
+credentials.json
+token.json
+
+# Python bytecode, builds, and caches
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.pytest_cache/
+build/
+dist/
+*.egg-info/
+
+# Virtual Environments
+venv/
+.venv/
+env/
+ENV/
+env.bak/
+venv.bak/
+
+# Streamlit local config & secrets
+.streamlit/secrets.toml
+
+# Candidate resumes & personal documents
+*.pdf
+*.docx
+resumes/*
+!resumes/.gitkeep
+downloads/
+
+# Logs & temp files
+*.log
+.DS_Store
+Thumbs.db
+
+# IDE & Editor files
+.vscode/
+.idea/
+*.swp
+*.swo
