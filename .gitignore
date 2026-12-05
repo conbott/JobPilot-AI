@@ -24,7 +24,17 @@ ENV/
 env.bak/
 venv.bak/
 
-# Streamlit local config & secrets
+# SQLite & local database files
+data/
+*.db
+*.sqlite
+*.sqlite3
+
+# Frontend Node & Build artifacts
+frontend/node_modules/
+frontend/dist/
+
+# Streamlit local config & cache
 .streamlit/secrets.toml
 
 # Candidate resumes & personal documents

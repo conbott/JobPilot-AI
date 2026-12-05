@@ -1,6 +1,10 @@
+import json
 import re
 import requests
-from typing import Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
+
+from langchain_core.output_parsers import StrOutputParser
+from langchain_core.prompts import ChatPromptTemplate
 
 
 def check_ollama_status(base_url: str = "http://localhost:11434") -> Tuple[bool, List[str]]:
@@ -18,13 +22,54 @@ def check_ollama_status(base_url: str = "http://localhost:11434") -> Tuple[bool,
         return False, []
 
 
+def _get_langchain_llm(
+    provider: str = "Local (Ollama)",
+    model_name: str = "qwen2.5-coder:7b",
+    api_key: Optional[str] = None,
+    ollama_base_url: str = "http://localhost:11434",
+    temperature: float = 0.4,
+):
+    """Instantiates the requested LangChain chat model."""
+    p = (provider or "Local (Ollama)").strip()
+    if p in ("Local (Ollama)", "ollama"):
+        from langchain_ollama import ChatOllama
+
+        return ChatOllama(
+            model=model_name,
+            base_url=ollama_base_url.rstrip("/"),
+            temperature=temperature,
+        )
+    elif p in ("Google Gemini", "gemini"):
+        if not api_key:
+            raise ValueError("Gemini API key is required.")
+        from langchain_google_genai import ChatGoogleGenerativeAI
+
+        return ChatGoogleGenerativeAI(
+            model=model_name,
+            google_api_key=api_key,
+            temperature=temperature,
+        )
+    elif p in ("OpenAI", "openai"):
+        if not api_key:
+            raise ValueError("OpenAI API key is required.")
+        from langchain_openai import ChatOpenAI
+
+        return ChatOpenAI(
+            model=model_name,
+            api_key=api_key,
+            temperature=temperature,
+        )
+    else:
+        raise ValueError(f"Unknown AI provider: {provider}")
+
+
 def build_cover_letter_prompt(
     job_title: str,
     company: str,
     job_description: str,
     resume_text: str,
     candidate_info: Dict[str, str],
-    location: str = ""
+    location: str = "",
 ) -> str:
     """Builds an optimized prompt for tailoring a clean, modern digital cover letter."""
     name = candidate_info.get("name", "Applicant").strip() or "Applicant"
@@ -85,7 +130,7 @@ def clean_cover_letter(
     text: str,
     candidate_info: Dict[str, str],
     company: str = "",
-    location: str = ""
+    location: str = "",
 ) -> str:
     """
     Sanitizes generated cover letters to remove any hallucinated snail-mail headers,
@@ -102,13 +147,11 @@ def clean_cover_letter(
     dear_match = re.search(r"(Dear\s+[^,\n]+,)", text, flags=re.IGNORECASE)
     if dear_match:
         header_part = text[:dear_match.start()]
-        # Check if the text before 'Dear' looks like an address/date block
         if any(marker in header_part.lower() for marker in [
             "address", "zip code", "[date", "[your", "[company", "hiring team", "phone", "email"
         ]):
             text = text[dear_match.start():]
 
-    # Replace any leftover bracketed placeholders with real info
     name = candidate_info.get("name", "").strip()
     email = candidate_info.get("email", "").strip()
     phone = candidate_info.get("phone", "").strip()
@@ -132,72 +175,11 @@ def clean_cover_letter(
     ]
 
     for pattern, repl in replacements:
-        if repl:
-            text = re.sub(pattern, repl, text, flags=re.IGNORECASE)
-        else:
-            text = re.sub(pattern, "", text, flags=re.IGNORECASE)
+        text = re.sub(pattern, repl or "", text, flags=re.IGNORECASE)
 
-    # Clean up any leftover empty brackets like [Address], [ZIP Code], [City]
     text = re.sub(r"\[(?:Your |Company |City|State|Zip|Postal|Date|Street)[^\]]*\]", "", text, flags=re.IGNORECASE)
-
-    # Clean up consecutive blank lines
     text = re.sub(r"\n{3,}", "\n\n", text).strip()
-
     return text
-
-
-def generate_with_ollama(
-    prompt: str,
-    model_name: str = "qwen2.5-coder:7b",
-    base_url: str = "http://localhost:11434"
-) -> str:
-    """Calls local Ollama API to generate text."""
-    url = f"{base_url.rstrip('/')}/api/generate"
-    payload = {
-        "model": model_name,
-        "prompt": prompt,
-        "stream": False,
-        "options": {
-            "temperature": 0.5,
-            "top_p": 0.9,
-        }
-    }
-    response = requests.post(url, json=payload, timeout=90)
-    if response.status_code == 200:
-        return response.json().get("response", "").strip()
-    else:
-        raise RuntimeError(f"Ollama error {response.status_code}: {response.text}")
-
-
-def generate_with_gemini(
-    prompt: str,
-    api_key: str,
-    model_name: str = "gemini-1.5-flash"
-) -> str:
-    """Calls Google Gemini API to generate text."""
-    import google.generativeai as genai
-    genai.configure(api_key=api_key)
-    model = genai.GenerativeModel(model_name)
-    response = model.generate_content(prompt)
-    if response and response.text:
-        return response.text.strip()
-    raise RuntimeError("Empty response from Gemini API.")
-
-
-def generate_with_openai(
-    prompt: str,
-    api_key: str,
-    model_name: str = "gpt-4o-mini"
-) -> str:
-    """Calls OpenAI API to generate text."""
-    from openai import OpenAI
-    client = OpenAI(api_key=api_key)
-    response = client.chat.completions.create(
-        model=model_name,
-        messages=[{"role": "user", "content": prompt}],
-        temperature=0.5,
-    )
-    return response.choices[0].message.content.strip()
 
 
 def generate_cover_letter(
@@ -210,31 +192,140 @@ def generate_cover_letter(
     provider: str = "Local (Ollama)",
     model_name: str = "qwen2.5-coder:7b",
     api_key: Optional[str] = None,
-    ollama_base_url: str = "http://localhost:11434"
+    ollama_base_url: str = "http://localhost:11434",
 ) -> str:
     """
-    Unified entry point for cover letter generation across Ollama, Gemini, and OpenAI.
+    LangChain-powered entry point for cover letter generation across Ollama, Gemini, and OpenAI.
     """
-    prompt = build_cover_letter_prompt(
+    prompt_text = build_cover_letter_prompt(
         job_title=job_title,
         company=company,
         job_description=job_description,
         resume_text=resume_text,
         candidate_info=candidate_info,
-        location=location
+        location=location,
     )
 
-    if provider == "Local (Ollama)":
-        raw = generate_with_ollama(prompt, model_name=model_name, base_url=ollama_base_url)
-    elif provider == "Google Gemini":
-        if not api_key:
-            raise ValueError("Gemini API key is required.")
-        raw = generate_with_gemini(prompt, api_key=api_key, model_name=model_name)
-    elif provider == "OpenAI":
-        if not api_key:
-            raise ValueError("OpenAI API key is required.")
-        raw = generate_with_openai(prompt, api_key=api_key, model_name=model_name)
-    else:
-        raise ValueError(f"Unknown AI provider: {provider}")
+    llm = _get_langchain_llm(
+        provider=provider,
+        model_name=model_name,
+        api_key=api_key,
+        ollama_base_url=ollama_base_url,
+        temperature=0.5,
+    )
+
+    prompt = ChatPromptTemplate.from_messages([
+        ("human", "{user_prompt}")
+    ])
+    chain = prompt | llm | StrOutputParser()
+    raw = chain.invoke({"user_prompt": prompt_text})
 
     return clean_cover_letter(raw, candidate_info, company=company, location=location)
+
+
+_TECH_SKILL_KEYWORDS = [
+    "python", "sql", "machine learning", "deep learning", "nlp", "llm", "rag",
+    "langchain", "pytorch", "tensorflow", "scikit-learn", "pandas", "numpy",
+    "fastapi", "flask", "django", "react", "typescript", "javascript", "docker",
+    "kubernetes", "aws", "gcp", "azure", "git", "postgresql", "mysql", "mongodb",
+    "sqlite", "data analysis", "data science", "computer vision", "transformers",
+    "hugging face", "streamlit", "rest api", "java", "c++", "spark", "airflow",
+]
+
+
+def _keyword_fallback_match(job_title: str, job_description: str, resume_text: str) -> Dict[str, Any]:
+    """Deterministic fallback CV-to-JD matching if LLM is unavailable or fails to return JSON."""
+    jd_lower = f"{job_title} {job_description}".lower()
+    cv_lower = (resume_text or "").lower()
+
+    if not cv_lower.strip():
+        return {
+            "match_score": 0,
+            "match_summary": "Upload or paste your resume to compute CV-to-job skill matching.",
+            "matching_skills": [],
+            "missing_skills": [],
+        }
+
+    jd_skills = [s for s in _TECH_SKILL_KEYWORDS if re.search(rf"\b{re.escape(s)}\b", jd_lower)]
+    cv_skills = [s for s in _TECH_SKILL_KEYWORDS if re.search(rf"\b{re.escape(s)}\b", cv_lower)]
+
+    if not jd_skills:
+        overlap = cv_skills[:5]
+        return {
+            "match_score": 65 if overlap else 40,
+            "match_summary": "Job description had limited explicit tech keywords; scored using general resume skill alignment.",
+            "matching_skills": overlap,
+            "missing_skills": [],
+        }
+
+    matching = [s for s in jd_skills if s in cv_skills]
+    missing = [s for s in jd_skills if s not in cv_skills]
+    score = int(round((len(matching) / len(jd_skills)) * 100))
+    return {
+        "match_score": max(10, min(100, score)),
+        "match_summary": f"Matched {len(matching)} of {len(jd_skills)} key technical skills found in the job listing.",
+        "matching_skills": matching[:10],
+        "missing_skills": missing[:10],
+    }
+
+
+def match_cv_to_job(
+    job_title: str,
+    company: str,
+    job_description: str,
+    resume_text: str,
+    provider: str = "Local (Ollama)",
+    model_name: str = "qwen2.5-coder:7b",
+    api_key: Optional[str] = None,
+    ollama_base_url: str = "http://localhost:11434",
+) -> Dict[str, Any]:
+    """
+    Uses LangChain LLM to analyse the candidate's CV against a job description
+    and return a structured match score, summary, matching_skills, and missing_skills.
+    Falls back cleanly to deterministic skill matching if LLM is unreachable.
+    """
+    if not (resume_text or "").strip():
+        return _keyword_fallback_match(job_title, job_description, resume_text)
+
+    try:
+        llm = _get_langchain_llm(
+            provider=provider,
+            model_name=model_name,
+            api_key=api_key,
+            ollama_base_url=ollama_base_url,
+            temperature=0.1,
+        )
+        prompt = ChatPromptTemplate.from_messages([
+            ("system", "You are a technical recruiter AI. Output ONLY valid JSON with no markdown or extra text."),
+            ("human", (
+                "Compare the candidate CV with the job posting and return JSON with exact keys:\n"
+                "{{\"match_score\": <int 0-100>, \"match_summary\": \"<1-2 sentence assessment>\", "
+                "\"matching_skills\": [\"skill1\", ...], \"missing_skills\": [\"skill1\", ...]}}\n\n"
+                "Job Title: {job_title}\nCompany: {company}\n"
+                "Job Description:\n{job_description}\n\n"
+                "Candidate CV:\n{resume_text}"
+            ))
+        ])
+        chain = prompt | llm | StrOutputParser()
+        raw = chain.invoke({
+            "job_title": job_title,
+            "company": company,
+            "job_description": (job_description or f"{job_title} at {company}")[:3000],
+            "resume_text": resume_text[:3500],
+        })
+
+        # Extract JSON block even if model wraps it in markdown fences
+        json_match = re.search(r"\{[\s\S]*\}", raw)
+        if json_match:
+            parsed = json.loads(json_match.group(0))
+            score = int(max(0, min(100, int(parsed.get("match_score", 50)))))
+            return {
+                "match_score": score,
+                "match_summary": str(parsed.get("match_summary", "")).strip() or "CV analysed against job requirements.",
+                "matching_skills": [str(s) for s in (parsed.get("matching_skills") or [])][:10],
+                "missing_skills": [str(s) for s in (parsed.get("missing_skills") or [])][:10],
+            }
+    except Exception:
+        pass
+
+    return _keyword_fallback_match(job_title, job_description, resume_text)

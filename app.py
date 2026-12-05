@@ -405,7 +405,7 @@ with st.sidebar:
         
         elif provider == "Google Gemini":
             api_key = st.text_input("Gemini API Key", value=os.getenv("GEMINI_API_KEY", ""), type="password")
-            selected_model = st.selectbox("Model", ["gemini-1.5-flash", "gemini-2.0-flash", "gemini-1.5-pro"])
+            selected_model = st.selectbox("Model", ["gemini-3.5-flash-lite", "gemini-2.5-flash", "gemini-2.0-flash"])
         
         elif provider == "OpenAI":
             api_key = st.text_input("OpenAI API Key", value=os.getenv("OPENAI_API_KEY", ""), type="password")
