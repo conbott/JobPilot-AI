@@ -44,6 +44,11 @@ Fill in your candidate profile, Gmail App Password, and optional cloud AI keys i
 
 ### 3. Run the Full Stack (FastAPI + React)
 
+**Option A — One-Click Windows Launcher (`start.bat`):**
+Double-click `start.bat` (or run `.\start.bat` in PowerShell) to launch both the FastAPI backend (`:8000`) and React frontend (`:5173`) and open the UI automatically.
+
+**Option B — Manual Terminals:**
+
 **Terminal 1 — FastAPI REST Backend (`http://localhost:8000`):**
 ```powershell
 uvicorn backend.main:app --reload --port 8000
